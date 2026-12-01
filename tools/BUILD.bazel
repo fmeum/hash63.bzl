@@ -1,0 +1,15 @@
+load("@rules_java//java:java_binary.bzl", "java_binary")
+
+java_binary(
+    name = "generate_tables",
+    srcs = ["GenerateTables.java"],
+    main_class = "GenerateTables",
+    visibility = ["//tests:__pkg__"],
+)
+
+java_binary(
+    name = "generate_golden",
+    srcs = ["GenerateGolden.java"],
+    main_class = "GenerateGolden",
+    visibility = ["//tests:__pkg__"],
+)

@@ -1,0 +1,23 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+
+exports_files(
+    ["tables.bzl"],
+    visibility = ["//tests:__pkg__"],
+)
+
+bzl_library(
+    name = "hash63",
+    srcs = [
+        "hash63.bzl",
+        "tables.bzl",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The API docs shown on the BCR, built by .github/workflows/release_prep.sh.
+starlark_doc_extract(
+    name = "hash63.doc_extract",
+    src = "hash63.bzl",
+    render_main_repo_name = True,
+    deps = [":hash63"],
+)

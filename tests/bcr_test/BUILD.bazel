@@ -1,0 +1,9 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load(":test.bzl", "hash63_test")
+
+hash63_test(name = "hash63_test")
+
+build_test(
+    name = "bzl_library_test",
+    targets = ["@hash63.bzl//:hash63"],
+)

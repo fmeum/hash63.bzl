@@ -1,0 +1,34 @@
+load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
+load(":hash63_test.bzl", "hash63_test_suite")
+
+hash63_test_suite(name = "hash63_test")
+
+genrule(
+    name = "generate_tables",
+    outs = ["generated_tables.bzl"],
+    cmd = "$(execpath //tools:generate_tables) > $@",
+    tools = ["//tools:generate_tables"],
+)
+
+diff_test(
+    name = "tables_test",
+    size = "small",
+    failure_message = "Update the tables with: bazel run //tools:generate_tables > tables.bzl",
+    file1 = "//:tables.bzl",
+    file2 = ":generated_tables.bzl",
+)
+
+genrule(
+    name = "generate_golden",
+    outs = ["generated_golden.bzl"],
+    cmd = "$(execpath //tools:generate_golden) > $@",
+    tools = ["//tools:generate_golden"],
+)
+
+diff_test(
+    name = "golden_test",
+    size = "small",
+    failure_message = "Update the golden values with: bazel run //tools:generate_golden > tests/golden.bzl",
+    file1 = "golden.bzl",
+    file2 = ":generated_golden.bzl",
+)
