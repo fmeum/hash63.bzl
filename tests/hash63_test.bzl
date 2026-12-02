@@ -41,9 +41,9 @@ _EXAMPLES = [
     ("\000" * 129, 6594485653082487322),
     (_ALL_BYTES, 5910746722643558691),
     # Every byte value at every position of an 8-byte group.
-    ((_ALL_BYTES + "x") * 8, 1665707804966830944),
+    ((_ALL_BYTES + "x") * 8, 6702758815082811216),
     ("\377\377\377\377\377\377\377\377\377", 3681452146529531260),
-    ("x" * 1000, 7484902698373353346),
+    ("x" * 1000, 8991794012640893937),
     ("0123456789" * 10, 3372350576852125851),
 ]
 
@@ -59,6 +59,16 @@ def _test_range(env):
     for n in range(len(INPUT) + 1):
         h = hash63(INPUT[:n])
         env.expect.where(length = n, hash = h).that_bool(h >= 0 and h < (1 << 63)).equals(True)
+
+def _test_polynomial_patterns(env):
+    # Changing the 8-byte groups at the positions of the terms of x * _POLY(x) + 1 cancels out in the linear combination
+    # of groups, whatever the tables. Without mixing between chunks of 63 groups, all of these would collide.
+    poly = 0x68e4de381e7ea419
+    pattern = "b" * 8 + "".join([("b" if poly & (1 << i) else "a") * 8 for i in range(63)])
+    for offset, length in [(0, 512), (0, 800), (80, 800), (320, 1120), (504, 1600), (800, 1600)]:
+        a = "a" * length
+        b = "a" * offset + pattern + "a" * (length - offset - len(pattern))
+        env.expect.where(offset = offset, length = length).that_bool(hash63(a) != hash63(b)).equals(True)
 
 def _test_single_bytes_are_distinct(env):
     hashes = {hash63(c): None for c in _ALL_BYTES.elems()}
@@ -88,6 +98,7 @@ def hash63_test_suite(name):
         basic_tests = [
             _test_examples,
             _test_golden,
+            _test_polynomial_patterns,
             _test_range,
             _test_single_bytes_are_distinct,
             _test_trailing_nul_bytes,

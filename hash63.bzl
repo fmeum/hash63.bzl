@@ -21,6 +21,25 @@ _C1_HI = 0x0c172e28
 _C2_LO = 0x0a0f3a57
 _C2_HI = 0x386688c7
 
+def _mix(h):
+    """Mixes a 63-bit state with a nonlinear bijection, which is also hash63's finalizer."""
+
+    # The multiplications modulo 2^63 never leave the signed 64-bit range. With h = hi * 2^32 + lo and
+    # C = C_HI * 2^32 + C_LO, the hi * C_HI term is a multiple of 2^64 and drops out:
+    #
+    #   h * C = lo * C_LO + 2^32 * ((hi * C_LO + lo * C_HI) mod 2^31)   (mod 2^63)
+    #
+    # Each product is below 2^63, but the sum may not be. So the code instead subtracts
+    # 2^32 * ((-hi * C_LO - lo * C_HI) mod 2^31), which is congruent modulo 2^63 and keeps the result within
+    # (-2^63, 2^63). The final "& _M63" maps it to [0, 2^63).
+    h ^= h >> 29
+    l = h & _M32
+    h = (l * _C1_LO - (((((h >> 32) * -_C1_LO) - ((l * _C1_HI) & _M31)) & _M31) << 32)) & _M63
+    h ^= h >> 31
+    l = h & _M32
+    h = (l * _C2_LO - (((((h >> 32) * -_C2_LO) - ((l * _C2_HI) & _M31)) & _M31) << 32)) & _M63
+    return h ^ (h >> 23)
+
 def hash63(value):
     """Returns a 63-bit, non-negative hash of a string.
 
@@ -53,23 +72,25 @@ def hash63(value):
     #
     # Up to 128 bytes, slicing out one group per iteration is fastest. For longer strings, zipping 8 strided slices
     # wins: it costs more up front, but less per group.
+    #
+    # Combining groups is linear over GF(2), so the same change to many groups cancels out if the changed groups
+    # follow the pattern of a multiple of the degree-63 polynomial, independently of the tables. That takes at least
+    # 64 groups, so longer strings are hashed in chunks of 63 groups, with a nonlinear mix in between.
     if n <= 128:
         for k in range(0, len(e), 8):
             a, b, c, d, f, g, i, j = e[k:k + 8]
             h = ((h >> 1) ^ _POLY if h & 1 else h >> 1) ^ T0[a] ^ T1[b] ^ T2[c] ^ T3[d] ^ T4[f] ^ T5[g] ^ T6[i] ^ T7[j]
     else:
-        for a, b, c, d, f, g, i, j in zip(e[0::8], e[1::8], e[2::8], e[3::8], e[4::8], e[5::8], e[6::8], e[7::8]):
-            h = ((h >> 1) ^ _POLY if h & 1 else h >> 1) ^ T0[a] ^ T1[b] ^ T2[c] ^ T3[d] ^ T4[f] ^ T5[g] ^ T6[i] ^ T7[j]
+        groups = zip(e[0::8], e[1::8], e[2::8], e[3::8], e[4::8], e[5::8], e[6::8], e[7::8])
+        for k in range(0, len(groups), 63):
+            if k:
+                h = _mix(h)
+            for a, b, c, d, f, g, i, j in groups[k:k + 63]:
+                h = (((h >> 1) ^ _POLY if h & 1 else h >> 1) ^
+                     T0[a] ^ T1[b] ^ T2[c] ^ T3[d] ^ T4[f] ^ T5[g] ^ T6[i] ^ T7[j])
     h ^= n
 
-    # The finalizer's multiplications modulo 2^63 never leave the signed 64-bit range. With h = hi * 2^32 + lo and
-    # C = C_HI * 2^32 + C_LO, the hi * C_HI term is a multiple of 2^64 and drops out:
-    #
-    #   h * C = lo * C_LO + 2^32 * ((hi * C_LO + lo * C_HI) mod 2^31)   (mod 2^63)
-    #
-    # Each product is below 2^63, but the sum may not be. So the code instead subtracts
-    # 2^32 * ((-hi * C_LO - lo * C_HI) mod 2^31), which is congruent modulo 2^63 and keeps the result within
-    # (-2^63, 2^63). The final "& _M63" maps it to [0, 2^63).
+    # The same as _mix(h), but inlined, as calling it measured up to 3% slower for short strings.
     h ^= h >> 29
     l = h & _M32
     h = (l * _C1_LO - (((((h >> 32) * -_C1_LO) - ((l * _C1_HI) & _M31)) & _M31) << 32)) & _M63
