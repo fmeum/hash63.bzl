@@ -2,7 +2,7 @@
 
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
 load("//:hash63.bzl", "hash63")
-load(":golden.bzl", "INPUT", "PREFIX_HASHES")
+load(":golden.bzl", "INPUT", "PAIR_HASHES", "PREFIX_HASHES")
 
 _ALL_BYTES = (
     "\000\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017" +
@@ -55,10 +55,34 @@ def _test_golden(env):
     for n, want in enumerate(PREFIX_HASHES):
         env.expect.where(length = n).that_int(hash63(INPUT[:n])).equals(want)
 
+def _test_golden_pairs(env):
+    for n, want in enumerate(PAIR_HASHES):
+        env.expect.where(length = n).that_int(hash63(INPUT[:n // 2], INPUT[n // 2:n])).equals(want)
+
 def _test_range(env):
     for n in range(len(INPUT) + 1):
-        h = hash63(INPUT[:n])
-        env.expect.where(length = n, hash = h).that_bool(h >= 0 and h < (1 << 63)).equals(True)
+        for h in [hash63(INPUT[:n]), hash63(INPUT[:n // 2], INPUT[n // 2:n])]:
+            env.expect.where(length = n, hash = h).that_bool(h >= 0 and h < (1 << 63)).equals(True)
+
+def _test_several_strings(env):
+    # All of these would hash the same if hash63 joined its arguments, and some if it skipped empty ones.
+    values = [
+        ("abc",),
+        ("abc", ""),
+        ("", "abc"),
+        ("ab", "c"),
+        ("a", "bc"),
+        ("a", "", "bc"),
+        ("a", "b", "c"),
+        # How hash63 encodes ("a", "bc"), as a single string.
+        ("1:a2:bc",),
+    ]
+    hashes = {hash63(*v): None for v in values}
+    env.expect.that_int(len(hashes)).equals(len(values))
+
+    # Likewise for empty strings only.
+    hashes = {hash63(*([""] * k)): None for k in range(1, 5)}
+    env.expect.that_int(len(hashes)).equals(4)
 
 def _test_single_bytes_are_distinct(env):
     hashes = {hash63(c): None for c in _ALL_BYTES.elems()}
@@ -88,7 +112,9 @@ def hash63_test_suite(name):
         basic_tests = [
             _test_examples,
             _test_golden,
+            _test_golden_pairs,
             _test_range,
+            _test_several_strings,
             _test_single_bytes_are_distinct,
             _test_trailing_nul_bytes,
             _test_utf8,

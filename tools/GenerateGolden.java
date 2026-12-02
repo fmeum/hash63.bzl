@@ -1,11 +1,12 @@
-// Prints tests/golden.bzl, the hashes of all prefixes of a pseudo-random string, as computed by this
-// reference implementation of hash63. It shares no code with hash63.bzl, tables.bzl or
-// GenerateTables.java.
+// Prints tests/golden.bzl, the hashes of all prefixes of a pseudo-random string and of all its
+// prefixes split into two strings, as computed by this reference implementation of hash63. It
+// shares no code with hash63.bzl, tables.bzl or GenerateTables.java.
 //
 // Update the checked-in file with: bazel run //tools:generate_golden > tests/golden.bzl
 
 final long POLY = 0x68e4de381e7ea419L;
 final long M63 = 0x7fffffffffffffffL;
+final long SEVERAL = 1L << 62;
 final long[][] tables = new long[8][256];
 
 long fin63(long h) {
@@ -16,8 +17,8 @@ long fin63(long h) {
   return h ^ (h >>> 23);
 }
 
-// The hash of the first n bytes of s.
-long hash63(byte[] s, int n) {
+// The hash of the first n bytes of s, with extra mixed in along with the length.
+long hash63(byte[] s, int n, long extra) {
   long h = 0;
   for (int i = 0; i < n; i += 8) {
     long group = 0;
@@ -26,7 +27,20 @@ long hash63(byte[] s, int n) {
     }
     h = ((h >>> 1) ^ ((h & 1) != 0 ? POLY : 0)) ^ group;
   }
-  return fin63(h ^ n);
+  return fin63(h ^ n ^ extra);
+}
+
+// The hash of several strings: the hash of each string's length in decimal, a colon and the string
+// itself, concatenated, with SEVERAL mixed in.
+long hashSeveral(byte[]... parts) {
+  var encoded = new ByteArrayOutputStream();
+  for (byte[] part : parts) {
+    encoded.writeBytes(Integer.toString(part.length).getBytes(StandardCharsets.US_ASCII));
+    encoded.write(':');
+    encoded.writeBytes(part);
+  }
+  byte[] s = encoded.toByteArray();
+  return hash63(s, s.length, SEVERAL);
 }
 
 byte[] sha256(String prefix, int counter) throws Exception {
@@ -58,7 +72,14 @@ void main() throws Exception {
   }
   out.append(")\n\n# PREFIX_HASHES[n] is hash63(INPUT[:n]).\nPREFIX_HASHES = [\n");
   for (int n = 0; n <= input.length; n++) {
-    out.append("    %d,\n".formatted(hash63(input, n)));
+    out.append("    %d,\n".formatted(hash63(input, n, 0)));
+  }
+  out.append("]\n\n# PAIR_HASHES[n] is hash63(INPUT[:n // 2], INPUT[n // 2:n]).\n");
+  out.append("PAIR_HASHES = [\n");
+  for (int n = 0; n <= input.length; n++) {
+    byte[] first = Arrays.copyOfRange(input, 0, n / 2);
+    byte[] second = Arrays.copyOfRange(input, n / 2, n);
+    out.append("    %d,\n".formatted(hashSeveral(first, second)));
   }
   out.append("]\n");
   IO.print(out);

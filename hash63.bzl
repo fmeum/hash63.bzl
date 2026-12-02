@@ -8,6 +8,10 @@ _M63 = 0x7FFFFFFFFFFFFFFF
 
 _PADDING = ["\000" * ((8 - i) % 8) for i in range(8)]
 
+# Mixed in with the length when hashing several strings, so that they never hash like a single string with the same bytes
+# as their encoding.
+_SEVERAL = 1 << 62
+
 # x * _POLY(x) + 1 is a primitive polynomial of degree 63 over GF(2).
 _POLY = 0x68e4de381e7ea419
 
@@ -21,18 +25,30 @@ _C1_HI = 0x0c172e28
 _C2_LO = 0x0a0f3a57
 _C2_HI = 0x386688c7
 
-def hash63(value):
-    """Returns a 63-bit, non-negative hash of a string.
+def hash63(value, *values):
+    """Returns a 63-bit, non-negative hash of one or more strings.
 
     This is *NOT* a cryptographic hash and collisions are trivial to construct on purpose. That said, they are very
     rare for non-adversarial inputs.
 
+    Several strings are hashed as a sequence rather than as their concatenation: `hash63("ab", "c")`,
+    `hash63("a", "bc")`, `hash63("a", "", "bc")` and `hash63("abc")` all differ. Prefer this over joining strings
+    yourself, unless the joined string is unambiguous.
+
     Args:
       value: The string to hash.
+      *values: More strings to hash in sequence after `value`.
 
     Returns:
       The hash as an int in [0, 2^63).
     """
+
+    # Several strings are hashed as the concatenation of each string's length in decimal, a colon and the string itself,
+    # which can be split back into the original strings. A single string is hashed as is.
+    several = 0
+    if values:
+        value = "".join([str(len(v)) + ":" + v for v in (value,) + values])
+        several = _SEVERAL
 
     # Starlark's evaluation cost is roughly the same for every syntax node, whether it's a dict lookup or an XOR, so the
     # code below aims for as few nodes per byte as possible. All intermediate integers stay within the signed 64-bit
@@ -60,7 +76,7 @@ def hash63(value):
     else:
         for a, b, c, d, f, g, i, j in zip(e[0::8], e[1::8], e[2::8], e[3::8], e[4::8], e[5::8], e[6::8], e[7::8]):
             h = ((h >> 1) ^ _POLY if h & 1 else h >> 1) ^ T0[a] ^ T1[b] ^ T2[c] ^ T3[d] ^ T4[f] ^ T5[g] ^ T6[i] ^ T7[j]
-    h ^= n
+    h ^= n ^ several
 
     # The finalizer's multiplications modulo 2^63 never leave the signed 64-bit range. With h = hi * 2^32 + lo and
     # C = C_HI * 2^32 + C_LO, the hi * C_HI term is a multiple of 2^64 and drops out:
