@@ -30,9 +30,12 @@ long hash63(byte[] s, int n, long extra) {
   return fin63(h ^ n ^ extra);
 }
 
-// The hash of several strings: the hash of each string's length in decimal, a colon and the string
-// itself, concatenated, with SEVERAL mixed in.
+// The hash of two or more strings: the hash of each string's length in decimal, a colon and the
+// string itself, concatenated, with SEVERAL mixed in. A single string is hashed as is instead.
 long hashSeveral(byte[]... parts) {
+  if (parts.length < 2) {
+    throw new IllegalArgumentException("hashSeveral needs at least two strings");
+  }
   var encoded = new ByteArrayOutputStream();
   for (byte[] part : parts) {
     encoded.writeBytes(Integer.toString(part.length).getBytes(StandardCharsets.US_ASCII));
@@ -80,6 +83,25 @@ void main() throws Exception {
     byte[] first = Arrays.copyOfRange(input, 0, n / 2);
     byte[] second = Arrays.copyOfRange(input, n / 2, n);
     out.append("    %d,\n".formatted(hashSeveral(first, second)));
+  }
+  out.append("]\n\n# Each entry is (cuts, hash63(*parts)), where parts[i] is\n");
+  out.append("# INPUT[cuts[i]:cuts[i + 1]].\nCUT_HASHES = [\n");
+  int[][] cutsList = {
+    {0, 1, 1, 300}, // An empty string in the middle.
+    {0, 0, 300}, // An empty string first.
+    {0, 300, 300}, // An empty string last.
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, // Ten empty strings.
+    {0, 50, 51}, // Uneven, below the 128-byte loop threshold.
+    {0, 7, 8, 9, 16, 17}, // Around 8-byte group boundaries.
+    {0, 100, 200, 300}, // Three equal parts.
+    IntStream.rangeClosed(0, 100).toArray(), // 100 single bytes.
+  };
+  for (int[] cuts : cutsList) {
+    byte[][] parts = new byte[cuts.length - 1][];
+    for (int i = 0; i < parts.length; i++) {
+      parts[i] = Arrays.copyOfRange(input, cuts[i], cuts[i + 1]);
+    }
+    out.append("    (%s, %d),\n".formatted(Arrays.toString(cuts), hashSeveral(parts)));
   }
   out.append("]\n");
   IO.print(out);
